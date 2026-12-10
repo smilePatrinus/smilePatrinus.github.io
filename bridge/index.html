@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f9f7f8">
+  <meta name="description" content="Bridge 福利與助學協作。預檢福利身分、整理難以取得的證明，再安排現在和之後能做的事。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <link rel="icon" type="image/png" href="./bridge-icon.png">
+  <title>Bridge｜福利與助學協作</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./workspace.css">
+  <link rel="stylesheet" href="./proof.css">
+  <script defer src="./rules.js"></script>
+  <script defer src="./resources.js"></script>
+  <script defer src="./proof.js"></script>
+  <script defer src="./followup.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至主要內容</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a href="#home" class="brand" aria-label="Bridge 首頁">
+        <span class="bridge-mark" aria-hidden="true"></span><span class="brand-word">Bridge</span>
+        <span class="brand-description">福利與助學協作</span>
+      </a>
+      <nav aria-label="主要導覽" class="nav">
+        <a href="#check" data-nav="check">身分預檢</a>
+        <a href="#evidence" data-nav="evidence">舉證協作</a>
+        <a href="#resources" data-nav="resources">找資源</a>
+        <a href="#plan" data-nav="plan">我的路徑<span id="plan-count" class="saved-count" hidden></span></a>
+      </nav>
+      <a href="#help" class="help-nav"><span class="phone-mark" aria-hidden="true">☎</span> 真人協助</a>
+    </div>
+  </header>
+  <main id="main" class="shell app-main" tabindex="-1">
+    <div id="page"></div>
+    <noscript>
+      <p>請啟用 JavaScript 操作 Bridge。需要人工協助時，可直接<a href="tel:1957">撥打 1957</a>，或查看<a href="https://studentlife.ccu.edu.tw/p/412-1034-1778.php?Lang=zh-tw">中正大學生活事務組</a>。</p>
+    </noscript>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <div><strong>Bridge</strong><p>經濟弱勢大學生福利申請與舉證協作平台</p><p>中正大學與嘉義縣示範範圍・正式資格由受理單位確認</p></div>
+      <div class="footer-links"><a href="#privacy">資料與隱私</a><a href="#help">官方諮詢窗口</a></div>
+    </div>
+  </footer>
+  <dialog id="resource-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-inner">
+      <form method="dialog"><button type="submit" class="icon-button dialog-close" aria-label="關閉資源詳情" autofocus>×</button></form>
+      <div id="dialog-body"></div>
+    </div>
+  </dialog>
+  <div id="announcer" role="status" class="visually-hidden" aria-live="polite"></div>
+</body>
+</html>
