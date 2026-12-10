@@ -11,6 +11,10 @@
     denied: { label: "收到未通過或補件通知", steps: ["notice", "issue"] },
   };
   const steps = {
+    bereavement: {
+      label: "家人過世",
+      ask: "家人過世後，這次申請需要先說明什麼？手邊資料還不齊時，可以先做哪一步？",
+    },
     people: {
       label: "家人與聯絡情況", fact: "你目前能安全聯絡到這位家人嗎？可以回答「可以」或「聯絡不到」。",
       basis: "申請福利時，家戶列計原則與哪些情形可排除計算，由受理單位依個案判斷。",
@@ -65,6 +69,7 @@
     },
   };
   const knownDocs = [
+    { name: /死亡證明(?:書)?|除戶(?:戶籍)?謄本/, key: "bereavement" },
     { name: /(?:學雜費|學費)?繳費(?:通知|單|證明)|學費(?:欠費通知|收據)|租約|房租收據|住宿費收據/, key: "impact" },
     { name: /入帳紀錄|匯款紀錄|轉帳紀錄|銀行交易明細/, key: "support" },
     { name: /聯絡紀錄|退件信封|通聯紀錄/, key: "people" },
@@ -78,6 +83,37 @@
   let modelChecked = !loopback;
   const clauses = /[。；，,!?！？\n]|而且|另外|同時/;
   const uncertainty = /假設|是不是|會不會|能不能|如果|假如|不確定|不知道|好像|聽說/;
+  const deathWords = /過世|去世|離世|往生|身故|亡故|逝世|病逝|死亡|死了|不在人世/;
+  const deathTime = /^(?:在|於|民國|已經|已|早就|剛剛?|最近|之前|前年|去年|今年|上個月|上週|上星期|上禮拜|前幾天|前幾週|前幾年|前幾個月|前天|昨天|今天|年初|年底|左右|那天|車禍|因病|[\d０-９零〇一二兩三四五六七八九十百年月日號週天個前後/\s-])*$/;
+  const familySubject = /^(?:更正[：:\s]*|其實\s*)?(?:(?:前年|去年|今年|前天|昨天|今天|最近)\s*)?(?:(?:我們|我)(?:的)?\s*)?(?:媽媽|媽咪|母親|母|媽|爸爸|父親|父母|爸媽|父|爸|阿公|阿嬤|祖父|祖母|外公|外婆|爺爺|奶奶|兄弟|姊妹|姐妹|哥哥|姊姊|姐姐|弟弟|妹妹|家人|親人|家裡有人|家中有人|丈夫|妻子|配偶|先生|太太|兒子|女兒)/;
+
+  function bereavementQuote(state, text) {
+    if (state.stage === "clarify-absence" && /^(?:他|她)?(?:已經|已)?(?:過世|去世|離世|往生|身故|亡故|逝世|病逝|死亡|死了|不在人世)了?$/.test(text)) {
+      return "家人" + text.replace(/^[他她]/, "");
+    }
+    const subject = text.match(familySubject)?.[0];
+    if (!subject || uncertainty.test(text)) return "";
+    const detail = text.slice(subject.length);
+    const event = detail.match(deathWords);
+    if (!event || !deathTime.test(detail.slice(0, event.index))) return "";
+    const end = subject.length + event.index + event[0].length;
+    const tail = text.slice(end);
+    if (/^(?:了)?\s*(?:嗎|證明|通知|登記|日期|原因|是假|的消息)/.test(tail)) return "";
+    return /^(?:了)?(?:[\s\d０-９零〇一二兩三四五六七八九十年月日週天個多前後]*)$/.test(tail)
+      ? text : text.slice(0, end + Number(tail.startsWith("了")));
+  }
+
+  function followupAllowed(state, key) {
+    return key !== "bereavement" && !(state.bereavementContext && (key === "people" || key === "support"));
+  }
+
+  function unclearFamilyAbsence(text) {
+    return text.split(clauses).some(part => {
+      const quote = part.trim();
+      const subject = quote.match(familySubject)?.[0];
+      return subject && /^(?:現在|剛剛?|已經)?\s*(?:不在了|走了)$/.test(quote.slice(subject.length).trim());
+    });
+  }
   const possesses = /(?:手上|手邊|我有|已經有|持有)/;
   const missing = /沒有|還沒|拿不到|找不到|只有在/;
   const reachable = "我目前可以安全聯絡到這位家人。";
@@ -106,12 +142,12 @@
 }
 
 function create(initial) {
-    return { flow: initial === "income" ? "change" : initial === "denied" ? "denied" : "family", rows: {}, focus: "", stage: "", input: "", pending: null, busy: false,
+    return { flow: initial === "income" ? "change" : initial === "denied" ? "denied" : "family", rows: {}, focus: "", stage: "", input: "", pending: null, busy: false, bereavementContext: false,
       log: [], draft: null, questionOpen: false, docKey: "", docName: "", noticeDeadline: "", offerNotice: false, triageReviewed: false, status: "", mode: "", sample: false, exampleAvailable: true };
   }
 
   const mainKeys = state => flows[state.flow].steps;
-  const extraKeys = state => flows[state.flow].optional ?? [];
+  const extraKeys = state => ["bereavement", ...(flows[state.flow].optional ?? [])];
   const keys = state => [...mainKeys(state), ...extraKeys(state).filter(key => {
     const item = state.rows[key];
     return item && (item.claims.length || item.docs.length || item.deferred);
@@ -128,6 +164,7 @@ function create(initial) {
 
   function openKeys(state) {
     return keys(state).filter(key => {
+      if (!followupAllowed(state, key)) return false;
       const item = row(state, key);
       const stage = stageFor(state, key);
       if (item.deferred || item.asked.has(stage)) return false;
@@ -163,7 +200,7 @@ function create(initial) {
   }
 
   function contactReply(state, text) {
-    if (state.focus !== "people" || state.stage !== "fact") return null;
+    if (state.focus !== "people" || state.stage !== "fact" || deathWords.test(text)) return null;
     const first = text.split(clauses, 1)[0].trim();
     const positive = /^(?:我(?:們)?\s*)?(?:現在)?(?:可以(?:安全)?(?:聯絡(?:到)?(?:他|她|家人)?|跟(?:他|她)聯絡)?|能(?:安全)?聯絡(?:到)?(?:他|她|家人)?|聯絡得上|聯絡得到|找得到)(?:的|啊|喔|呀)?$/;
     const negative = /^(?:我(?:們)?\s*)?(?:現在)?(?:聯絡不到(?:他|她|家人)?|聯絡不上|找不到)$/;
@@ -202,14 +239,19 @@ function create(initial) {
 
   function guidedProposals(state, text) {
     const allowed = mainKeys(state);
-    const docs = knownDocumentProposals(text, allowed);
+    const docs = knownDocumentProposals(text, [...allowed, "bereavement"]);
     const contact = contactReply(state, text);
     const claims = contact ? [contact] : [];
     for (const part of text.split(clauses)) {
       const quote = part.trim();
+      if (deathWords.test(quote)) {
+        const statement = bereavementQuote(state, quote);
+        if (statement) claims.push({ key: "bereavement", quote: statement, kind: "claim" });
+        continue;
+      }
       if (!quote || uncertainty.test(quote) || deadlineReply(state, quote).context ||
         (possesses.test(quote) || missing.test(quote)) && knownDocs.some(item => item.name.test(quote))) continue;
-      const key = [...extraKeys(state), ...allowed].find(candidate => steps[candidate].pattern.test(quote) ||
+      const key = [...extraKeys(state), ...allowed].find(candidate => steps[candidate].pattern?.test(quote) ||
         candidate === "support" && cashSupport.test(quote));
       if (key) claims.push({ key, quote, kind: "claim" });
     }
@@ -229,6 +271,7 @@ function create(initial) {
   async function readTurn(state, text, signal) {
     const local = guidedProposals(state, text);
     if (!modelReady) return { proposals: local, next: "", mode: loopback ? "引導模式 · 本機 AI 未連線" : "引導模式 · 頁面規則" };
+    if (deathWords.test(text) || unclearFamilyAbsence(text)) return { proposals: local, next: "", mode: "本機 AI 可用 · 本輪以引導整理" };
     const contact = contactReply(state, text);
     if (text.split(clauses).filter(part => part.trim()).length === 1 && (contact && local.length === 1 || deadlineReply(state, text).context)) {
       return { proposals: local, next: "", mode: "本機 AI 可用 · 短答以引導整理" };
@@ -283,6 +326,9 @@ function create(initial) {
     if (!state.focus) return "目前能整理的項目都已看過。可以先產生諮詢草稿，或回到右方補上你拿得到的資料。";
     state.stage = stageFor(state, state.focus);
     row(state, state.focus).asked.add(state.stage);
+    if (state.bereavementContext && state.focus === "impact" && state.stage === "fact") {
+      return "有想先處理的事嗎？例如學費或生活開銷。你也可以先整理諮詢草稿，其他情況之後再補。";
+    }
     return steps[state.focus][state.stage];
   }
 
@@ -313,7 +359,8 @@ function create(initial) {
   }
 
   function makeDraft(state) {
-    const lines = ["Bridge｜舉證諮詢草稿", ...(state.sample ? ["【使用虛構示範內容】"] : []), "", "想詢問的情況｜" + flows[state.flow].label, "", "一、我確認的自述"];
+    const topic = state.flow === "family" && state.rows.bereavement?.claims.length ? "家人過世與申請資料" : flows[state.flow].label;
+    const lines = ["Bridge｜舉證諮詢草稿", ...(state.sample ? ["【使用虛構示範內容】"] : []), "", "想詢問的情況｜" + topic, "", "一、我確認的自述"];
     const hasClaims = keys(state).some(key => row(state, key).claims.length);
     if (!hasClaims) lines.push("・目前沒有確認的自述。");
     for (const key of keys(state)) {
@@ -335,7 +382,8 @@ function create(initial) {
     for (const key of order) {
       const item = row(state, key);
       const status = item.deferred ? "暫時拿不到／不確定" : item.docs.length ? "請確認用途" : "還沒有登記資料";
-      lines.push("・" + steps[key].label + "（" + status + "）｜" + steps[key].ask);
+      const ask = key === "bereavement" && !item.claims.length ? "請問手邊的資料可否先用來諮詢？還需要準備什麼？" : steps[key].ask;
+      lines.push("・" + steps[key].label + "（" + status + "）｜" + ask);
     }
     lines.push("", "這份草稿由我核對後自行分享。資料可否使用及資格認定由受理單位確認。");
     return lines.join("\n");
@@ -344,6 +392,9 @@ function create(initial) {
   function nextContact(state) {
     const missingKey = ["people", "support"].find(key => state.rows[key]?.deferred);
     if (state.flow === "denied") return { href: "#today-notice", text: "先問通知上列的窗口，確認這次需要回覆的日期與項目。" };
+    if (state.rows.bereavement?.claims.length) {
+      return { href: "#help", text: "可以先向承辦說明家人過世，再問現有資料能不能先用來諮詢。" };
+    }
     if (state.flow === "change") return { href: "#today-living", text: "生活費或住處有時間壓力時，可以先問 1957，文件可另外整理。" };
     if (missingKey) return { href: "#today-family", text: steps[missingKey].ask };
     if (["people", "support", "property"].some(key => state.rows[key]?.claims.length)) {
@@ -369,7 +420,7 @@ function create(initial) {
         (item.deferred ? '<p class="proof-dim">可先問：' + steps[key].ask + ' <a href="#help">查看協助窗口</a></p>' : "") +
         (steps[key].basis && state.flow === "family" ? '<details class="proof-basis"><summary>為什麼要整理這項？</summary><p>' + steps[key].basis + ' <a href="' + law + '" target="_blank" rel="noopener">社會救助法第 5 條</a></p></details>' : "") +
         '<div class="proof-row-actions"><button type="button" id="proof-add-' + key + '" class="button text" data-proof="doc" data-key="' + key + '">＋ 記下手邊的資料</button>' +
-        (item.deferred || item.asked.size && !item.docs.length && !item.claims.includes(reachable) ?
+        (followupAllowed(state, key) && (item.deferred || item.asked.size && !item.docs.length && !item.claims.includes(reachable)) ?
           '<button class="button text" type="button" data-proof="reopen" data-key="' + key + '"' + (state.busy || state.pending ? ' disabled' : '') + '>補答這項</button>' : "") + '</div>' +
         (state.docKey === key ? '<form data-proof-form="doc" class="proof-doc-form"><label for="proof-doc-name">資料名稱</label><p id="proof-doc-hint" class="proof-dim">只填資料名稱，例如「戶籍謄本」「匯款紀錄」「學校通知」。先把原件留在自己手上。</p><input id="proof-doc-name" name="doc" maxlength="80" required aria-describedby="proof-doc-hint" value="' + escapeHtml(state.docName) + '"><div class="actions"><button class="button secondary" type="submit">加入這個項目</button><button class="button text" type="button" data-proof="cancel-doc" data-key="' + key + '">取消</button></div></form>' : "") + '</section>';
     }).join("");
@@ -434,6 +485,12 @@ function create(initial) {
       state.busy = false;
       state.mode = result.mode;
       const proposals = uniqueProposals(state, result.proposals, text);
+      if (result.proposals.some(item => item.key === "bereavement")) {
+        state.bereavementContext = true;
+        if (proposals.some(item => item.key === "bereavement" && item.kind === "claim")) {
+          addLog(state, "agent", "聽到家人過世，我很遺憾。你可以只勾選願意留下的內容，資料之後有需要再補。");
+        }
+      }
       state.pending = { proposals, next: result.next };
       const deadline = deadlineReply(state, text);
       const needsDate = deadline.context && !deadline.quote;
@@ -442,6 +499,12 @@ function create(initial) {
         state.focus = "notice";
         state.stage = "deadline";
         addLog(state, "agent", "這段有兩個日期或日期需要確認。可以再填通知上的回覆期限，例如「12 月 12 日」，也可以略過。");
+      } else if (!proposals.length && unclearFamilyAbsence(text)) {
+        state.pending = null;
+        state.focus = "";
+        state.stage = "clarify-absence";
+        state.questionOpen = true;
+        addLog(state, "agent", "你說家人不在了。是指家人已過世，還是目前不在身邊？如果不想說，可以先談現在最需要的協助。");
       } else if (!proposals.length) applyTurn(state, [], /^(?:不知道|拿不到|不確定|還沒有|沒有資料|沒有文件)[。！! ]*$/.test(text));
       else if (proposals.length === 1 && text.split(clauses).filter(part => part.trim()).length === 1 &&
         !proposals[0].previous && proposals[0].quote === contactReply(state, text)?.quote) applyTurn(state, proposals, false);
